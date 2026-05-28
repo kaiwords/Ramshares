@@ -1,45 +1,48 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { supabase } from '../lib/supabase.js'
 
 const AuthContext = createContext(null)
-const STORAGE_KEY = 'ramshares.auth'
-
-const EXPECTED_USER = import.meta.env.VITE_ADMIN_USER || 'admin'
-const EXPECTED_PASS = import.meta.env.VITE_ADMIN_PASS || 'changeme'
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null)
+  const [session, setSession] = useState(null)
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY)
-      if (raw) setUser(JSON.parse(raw))
-    } catch {}
+    let active = true
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return
+      setSession(data.session)
+      setLoading(false)
+    })
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
+      setSession(next)
+    })
+    return () => {
+      active = false
+      sub.subscription.unsubscribe()
+    }
   }, [])
 
-  function login(username, password) {
-    if (username === EXPECTED_USER && password === EXPECTED_PASS) {
-      const u = { username, loggedInAt: new Date().toISOString() }
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(u))
-      } catch {}
-      setUser(u)
-      return { ok: true }
-    }
-    return { ok: false, error: 'Invalid credentials' }
-  }
+  const signIn = useCallback(async (email, password) => {
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error) return { ok: false, error: error.message }
+    return { ok: true }
+  }, [])
 
-  function logout() {
-    try {
-      localStorage.removeItem(STORAGE_KEY)
-    } catch {}
-    setUser(null)
-  }
+  const signOut = useCallback(async () => {
+    await supabase.auth.signOut()
+  }, [])
 
-  return (
-    <AuthContext.Provider value={{ user, isAuthenticated: Boolean(user), login, logout }}>
-      {children}
-    </AuthContext.Provider>
-  )
+  const user = session?.user || null
+  const value = {
+    user,
+    session,
+    loading,
+    isAuthenticated: Boolean(user),
+    signIn,
+    signOut,
+  }
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {

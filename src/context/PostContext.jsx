@@ -1,74 +1,45 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { loadBuiltinPosts } from '../data/posts.js'
 import { makeExcerpt, slugify } from '../lib/markdown.js'
+import {
+  deletePostBySlug,
+  fetchPosts,
+  upsertPost as upsertPostRow,
+} from '../lib/supabase.js'
+import { useAuth } from './AuthContext.jsx'
 
 const PostContext = createContext(null)
-const STORAGE_KEY = 'ramshares.posts.v1'
-const ADMIN_TOKEN = import.meta.env.VITE_ADMIN_TOKEN || 'dev-token'
-const IS_DEV = import.meta.env.DEV
-
-function loadLocal() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return { posts: {}, deletes: [] }
-    const parsed = JSON.parse(raw)
-    return { posts: parsed.posts || {}, deletes: parsed.deletes || [] }
-  } catch {
-    return { posts: {}, deletes: [] }
-  }
-}
-
-function saveLocal(state) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
-  } catch {}
-}
-
-function reviveDates(p) {
-  return { ...p, date: p.date instanceof Date ? p.date : new Date(p.date) }
-}
-
-async function devSave(body) {
-  const res = await fetch('/__admin/save', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-admin-token': ADMIN_TOKEN },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`)
-  return res.json()
-}
-
-async function devDelete(slug) {
-  const res = await fetch('/__admin/delete', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-admin-token': ADMIN_TOKEN },
-    body: JSON.stringify({ slug }),
-  })
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`)
-  return res.json()
-}
 
 export function PostProvider({ children }) {
-  const builtins = useMemo(() => loadBuiltinPosts(), [])
-  const [local, setLocal] = useState(loadLocal)
+  const { session } = useAuth()
+  const [posts, setPosts] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const reload = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const rows = await fetchPosts()
+      setPosts(rows)
+    } catch (err) {
+      console.error('fetchPosts failed', err)
+      setError(err.message || 'Failed to load posts')
+      setPosts([])
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
-    saveLocal(local)
-  }, [local])
-
-  const posts = useMemo(() => {
-    const byId = new Map()
-    for (const p of builtins) byId.set(p.slug, p)
-    for (const slug of local.deletes) byId.delete(slug)
-    for (const [slug, p] of Object.entries(local.posts)) byId.set(slug, reviveDates(p))
-    const all = [...byId.values()]
-    all.sort((a, b) => b.date - a.date)
-    return all
-  }, [builtins, local])
+    reload()
+  }, [reload, session?.user?.id])
 
   const publishedPosts = useMemo(() => posts.filter((p) => !p.draft), [posts])
 
-  const getBySlug = useCallback((slug) => posts.find((p) => p.slug === slug) || null, [posts])
+  const getBySlug = useCallback(
+    (slug) => posts.find((p) => p.slug === slug) || null,
+    [posts]
+  )
 
   const upsertPost = useCallback(
     async (draft) => {
@@ -88,79 +59,35 @@ export function PostProvider({ children }) {
         draft: Boolean(draft.draft),
         content: draft.content || '',
       }
-
-      let mode = 'local'
-      if (IS_DEV) {
-        try {
-          await devSave({
-            slug,
-            originalSlug: draft.originalSlug,
-            title: post.title,
-            category: post.category,
-            date: post.date.toISOString().slice(0, 10),
-            tags: post.tags,
-            links: post.links,
-            image: post.image,
-            excerpt: post.excerpt,
-            draft: post.draft,
-            content: post.content,
-          })
-          mode = 'file'
-        } catch (err) {
-          console.warn('admin-api save failed, falling back to localStorage', err)
-        }
-      }
-
-      setLocal((prev) => {
-        const nextPosts = { ...prev.posts }
-        const nextDeletes = prev.deletes.filter((s) => s !== slug)
-        if (draft.originalSlug && draft.originalSlug !== slug) {
-          delete nextPosts[draft.originalSlug]
-        }
-        if (mode === 'file') {
-          // File on disk is the source of truth in dev — drop any local override.
-          delete nextPosts[slug]
-        } else {
-          nextPosts[slug] = { ...post, date: post.date.toISOString() }
-        }
-        return { posts: nextPosts, deletes: nextDeletes }
+      const saved = await upsertPostRow(post, draft.originalSlug)
+      setPosts((prev) => {
+        const removed = prev.filter(
+          (p) => p.slug !== saved.slug && p.slug !== draft.originalSlug
+        )
+        const next = [...removed, saved]
+        next.sort((a, b) => b.date - a.date)
+        return next
       })
-
-      return { slug, mode }
+      return { slug: saved.slug }
     },
     []
   )
 
-  const deletePost = useCallback(
-    async (slug) => {
-      let mode = 'local'
-      if (IS_DEV) {
-        try {
-          await devDelete(slug)
-          mode = 'file'
-        } catch (err) {
-          console.warn('admin-api delete failed, falling back to localStorage', err)
-        }
-      }
-      setLocal((prev) => {
-        const nextPosts = { ...prev.posts }
-        delete nextPosts[slug]
-        const isBuiltin = builtins.some((b) => b.slug === slug)
-        const nextDeletes = isBuiltin && mode !== 'file' ? [...new Set([...prev.deletes, slug])] : prev.deletes
-        return { posts: nextPosts, deletes: nextDeletes }
-      })
-      return { slug, mode }
-    },
-    [builtins]
-  )
+  const deletePost = useCallback(async (slug) => {
+    await deletePostBySlug(slug)
+    setPosts((prev) => prev.filter((p) => p.slug !== slug))
+    return { slug }
+  }, [])
 
   const value = {
     posts,
     publishedPosts,
+    loading,
+    error,
+    reload,
     getBySlug,
     upsertPost,
     deletePost,
-    isDev: IS_DEV,
   }
   return <PostContext.Provider value={value}>{children}</PostContext.Provider>
 }

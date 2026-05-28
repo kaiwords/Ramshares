@@ -3,25 +3,31 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 
 export default function Login() {
-  const { login, isAuthenticated } = useAuth()
+  const { signIn, isAuthenticated, loading } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const dest = location.state?.from || '/admin'
-  const [username, setUsername] = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
-  if (isAuthenticated) {
+  if (!loading && isAuthenticated) {
     navigate(dest, { replace: true })
     return null
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault()
     setError('')
-    const res = login(username, password)
-    if (res.ok) navigate(dest, { replace: true })
-    else setError(res.error || 'Login failed')
+    setSubmitting(true)
+    try {
+      const res = await signIn(email, password)
+      if (res.ok) navigate(dest, { replace: true })
+      else setError(res.error || 'Sign-in failed')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -29,7 +35,7 @@ export default function Login() {
       <div className="rounded-xl border border-ink-200 dark:border-ink-800 bg-white dark:bg-ink-800/40 p-8">
         <h1 className="font-serif text-2xl font-semibold text-ink-900 dark:text-ink-50">Admin sign in</h1>
         <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
-          Credentials are set in <code className="font-mono text-xs">.env</code>.
+          Use the email and password for your Supabase Auth account.
         </p>
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           {error && (
@@ -38,12 +44,13 @@ export default function Login() {
             </div>
           )}
           <label className="block">
-            <span className="text-xs font-medium uppercase tracking-wider text-ink-500 dark:text-ink-400">Username</span>
+            <span className="text-xs font-medium uppercase tracking-wider text-ink-500 dark:text-ink-400">Email</span>
             <input
               className="input mt-1.5"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              autoComplete="username"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
               required
             />
           </label>
@@ -58,7 +65,9 @@ export default function Login() {
               required
             />
           </label>
-          <button type="submit" className="btn-primary w-full">Sign in</button>
+          <button type="submit" className="btn-primary w-full" disabled={submitting}>
+            {submitting ? 'Signing in…' : 'Sign in'}
+          </button>
         </form>
         <div className="mt-6 text-sm text-ink-500 dark:text-ink-400">
           <Link to="/" className="hover:text-accent">← Back to site</Link>

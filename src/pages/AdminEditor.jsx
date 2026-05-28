@@ -5,18 +5,26 @@ import Editor from '../components/Editor.jsx'
 
 export default function AdminEditor() {
   const { slug } = useParams()
-  const { getBySlug, upsertPost, deletePost, isDev } = usePosts()
+  const { getBySlug, upsertPost, deletePost, loading } = usePosts()
   const initial = slug ? getBySlug(slug) : null
   const isNew = !slug
   const [submitting, setSubmitting] = useState(false)
   const [notice, setNotice] = useState('')
   const navigate = useNavigate()
 
-  if (slug && !initial) {
+  if (slug && !loading && !initial) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-20 text-center">
         <h1 className="font-serif text-2xl text-ink-900 dark:text-ink-50">Post not found</h1>
         <Link to="/admin" className="btn-secondary mt-6 inline-flex">Back to admin</Link>
+      </div>
+    )
+  }
+
+  if (slug && loading) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-20 text-center text-ink-500 dark:text-ink-400">
+        Loading post…
       </div>
     )
   }
@@ -26,14 +34,13 @@ export default function AdminEditor() {
     setNotice('')
     try {
       const res = await upsertPost(draft)
-      setNotice(
-        res.mode === 'file'
-          ? `Saved to content/posts/${res.slug}.md`
-          : 'Saved to localStorage. To publish in production, commit a markdown file with the same content.'
-      )
+      setNotice(`Saved. Live at /post/${res.slug}.`)
       if (isNew) {
         navigate(`/admin/edit/${res.slug}`, { replace: true })
       }
+    } catch (err) {
+      setNotice('')
+      alert(`Save failed: ${err.message}`)
     } finally {
       setSubmitting(false)
     }
@@ -72,12 +79,6 @@ export default function AdminEditor() {
       {notice && (
         <div className="mb-6 rounded-md border border-emerald-300 bg-emerald-50 dark:bg-emerald-900/20 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 px-4 py-3 text-sm">
           {notice}
-        </div>
-      )}
-
-      {!isDev && (
-        <div className="mb-6 rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-800 text-amber-800 dark:text-amber-200 px-4 py-3 text-sm">
-          Production mode: saves go to localStorage only. To publish, copy the markdown into <code className="font-mono text-xs">content/posts/</code> and commit it.
         </div>
       )}
 

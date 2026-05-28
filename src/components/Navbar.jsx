@@ -9,12 +9,12 @@ const NAV = [
 ]
 
 export default function Navbar() {
-  const { isAuthenticated, logout } = useAuth()
+  const { isAuthenticated, signOut } = useAuth()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
 
-  function handleLogout() {
-    logout()
+  async function handleLogout() {
+    await signOut()
     navigate('/')
   }
 

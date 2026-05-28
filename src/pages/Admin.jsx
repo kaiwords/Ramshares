@@ -5,7 +5,7 @@ import { CATEGORIES, categoryLabel } from '../data/categories.js'
 import { formatDate } from '../lib/markdown.js'
 
 export default function Admin() {
-  const { posts, deletePost, isDev } = usePosts()
+  const { posts, deletePost, loading, error } = usePosts()
   const [filter, setFilter] = useState('')
   const [status, setStatus] = useState('all')
   const [busy, setBusy] = useState('')
@@ -24,10 +24,7 @@ export default function Admin() {
     if (!window.confirm(`Delete "${title}"? This cannot be undone.`)) return
     setBusy(slug)
     try {
-      const res = await deletePost(slug)
-      if (res.mode !== 'file' && isDev) {
-        alert('Saved locally — the dev API was unreachable, so the markdown file on disk was not removed.')
-      }
+      await deletePost(slug)
     } catch (err) {
       alert(`Delete failed: ${err.message}`)
     } finally {
@@ -51,9 +48,7 @@ export default function Admin() {
           <div className="text-xs uppercase tracking-[0.18em] text-accent font-semibold">Admin</div>
           <h1 className="mt-1 font-serif text-3xl md:text-4xl font-semibold text-ink-900 dark:text-ink-50">Your posts</h1>
           <p className="mt-2 text-ink-500 dark:text-ink-400">
-            {isDev
-              ? 'Dev mode: changes are written straight to content/posts as markdown.'
-              : 'Production mode: changes are saved to localStorage only — commit posts as markdown in the repo to publish broadly.'}
+            Changes are saved to Supabase and go live immediately.
           </p>
         </div>
         <Link to="/admin/new" className="btn-primary">+ New post</Link>
@@ -74,8 +69,16 @@ export default function Admin() {
         />
       </div>
 
+      {error && (
+        <div className="mb-4 rounded-md border border-red-300 bg-red-50 dark:bg-red-900/20 dark:border-red-800 text-red-700 dark:text-red-300 px-4 py-3 text-sm">
+          {error}
+        </div>
+      )}
+
       <div className="rounded-xl border border-ink-200 dark:border-ink-800 overflow-hidden">
-        {filtered.length === 0 ? (
+        {loading ? (
+          <div className="p-10 text-center text-ink-500 dark:text-ink-400">Loading posts…</div>
+        ) : filtered.length === 0 ? (
           <div className="p-10 text-center text-ink-500 dark:text-ink-400">No posts match.</div>
         ) : (
           <ul className="divide-y divide-ink-200 dark:divide-ink-800 bg-white dark:bg-ink-800/30">

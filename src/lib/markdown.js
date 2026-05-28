@@ -1,4 +1,3 @@
-import frontMatter from 'front-matter'
 import { marked } from 'marked'
 
 marked.setOptions({ gfm: true, breaks: false })
@@ -11,23 +10,6 @@ export function slugify(s) {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '')
     .slice(0, 80)
-}
-
-export function parsePost(raw, fallbackSlug) {
-  const { attributes, body } = frontMatter(raw)
-  const date = attributes.date ? new Date(attributes.date) : new Date()
-  return {
-    slug: attributes.slug || fallbackSlug,
-    title: attributes.title || 'Untitled',
-    category: (attributes.category || 'lifestyle').toLowerCase(),
-    date: isNaN(date.getTime()) ? new Date() : date,
-    tags: Array.isArray(attributes.tags) ? attributes.tags : [],
-    links: Array.isArray(attributes.links) ? attributes.links : [],
-    image: attributes.image || '',
-    excerpt: attributes.excerpt || '',
-    draft: Boolean(attributes.draft),
-    content: body,
-  }
 }
 
 export function renderMarkdown(md) {

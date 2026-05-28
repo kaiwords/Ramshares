@@ -17,7 +17,7 @@ function readBookmarks() {
 
 export default function Post() {
   const { slug } = useParams()
-  const { getBySlug, publishedPosts } = usePosts()
+  const { getBySlug, publishedPosts, loading } = usePosts()
   const post = getBySlug(slug)
   const [bookmarks, setBookmarks] = useState(readBookmarks)
 
@@ -42,6 +42,14 @@ export default function Post() {
       .filter((p) => p.slug !== post.slug && p.category === post.category)
       .slice(0, 3)
   }, [post, publishedPosts])
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 sm:px-6 py-20 text-center text-ink-500 dark:text-ink-400">
+        Loading…
+      </div>
+    )
+  }
 
   if (!post) {
     return (
