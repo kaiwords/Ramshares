@@ -9,6 +9,7 @@ import Login from './pages/Login.jsx'
 import Admin from './pages/Admin.jsx'
 import AdminEditor from './pages/AdminEditor.jsx'
 import NotFound from './pages/NotFound.jsx'
+import { Analytics } from '@vercel/analytics/react';
 
 export default function App() {
   return (
